@@ -1,0 +1,127 @@
+--- dcraw.c	2026-11-21 09:59:13.410274839 +0000
++++ dcraw_onosendai.c	2026-11-30 15:49:32.850353318 +0000
+@@ -23,6 +23,10 @@
+    $Date: 2018/06/01 20:36:25 $
+  */
+ 
++/* Ono-Sendai: this copy of dcraw.c was modified in November 2026 by
++   tools/patch_dcraw.py (every change is marked "Ono-Sendai") and is
++   distributed under the GNU GPL, version 2 or later: option (b) above. */
++
+ #define DCRAW_VERSION "9.28"
+ 
+ #ifndef _GNU_SOURCE
+@@ -139,6 +143,16 @@
+ const float d65_white[3] = { 0.950456, 1, 1.088754 };
+ int histogram[4][0x2000];
+ void (*write_thumb)(), (*write_fun)();
++/* Ono-Sendai hooks (NULL = stock dcraw behaviour) */
++FILE *(*ono_fopen)(const char *name);
++void (*ono_write)(void);
++void (*ono_progress)(int row, int rows);
++void (*ono_progress2)(int row, int rows);
++void (*ono_progress3)(int row, int rows);
++int (*ono_strips)(void);	/* returns 1 when it delivered the picture */
++int ono_nocrop;		/* crop_masked_pixels(): black level only */
++int ono_keep_cielab;	/* cielab(0,0): tables are still valid */
++void (*ono_capture)(void);	/* half size: sensor data before scale_colors() */
+ void (*load_raw)(), (*thumb_load_raw)();
+ jmp_buf failure;
+ 
+@@ -1226,6 +1240,7 @@
+   fseek (ifp, data_offset, SEEK_SET);
+   getbits(-1);
+   for (min=row=0; row < height; row++) {
++    if (ono_progress && !(row & 63)) (*ono_progress)(row, height);  /* Ono-Sendai */
+     if (split && row == split) {
+       free (huff);
+       huff = make_decoder (nikon_tree[tree+1]);
+@@ -3769,7 +3784,7 @@
+ 	  BAYER(r,c) = RAW(row+top_margin,col+left_margin);
+       }
+     }
+-  } else {
++  } else if (!ono_nocrop) {  /* Ono-Sendai */
+     for (row=0; row < height; row++)
+       for (col=0; col < width; col++)
+ 	BAYER2(row,col) = RAW(row+top_margin,col+left_margin);
+@@ -4616,6 +4631,7 @@
+   static float cbrt[0x10000], xyz_cam[3][4];
+ 
+   if (!rgb) {
++    if (ono_keep_cielab) return;  /* Ono-Sendai */
+     for (i=0; i < 0x10000; i++) {
+       r = i / 65535.0;
+       cbrt[i] = r > 0.008856 ? pow(r,1/3.0) : 7.787*r + 16/116.0;
+@@ -4898,6 +4914,8 @@
+ 
+   for (top=2; top < height-5; top += TS-6)
+     for (left=2; left < width-5; left += TS-6) {
++      if (ono_progress2)  /* Ono-Sendai */
++        (*ono_progress2)(top + (TS-6)*left/width, height);
+ 
+ /*  Interpolate green horizontally and vertically:		*/
+       for (row=top; row < top+TS && row < height-2; row++) {
+@@ -7631,6 +7649,8 @@
+ 	{ 8821,-2938,-785,-4178,12142,2287,-824,1651,6860 } },
+     { "Nikon D500", 0, 0,
+ 	{ 8813,-3210,-1036,-4703,12868,2021,-1054,1940,6129 } },
++    { "Nikon Z 50", 0, 0,	/* Ono-Sendai: from LibRaw colordata.cpp */
++	{ 11640,-4829,-1079,-5107,13006,2325,-972,1711,7380 } },
+     { "Nikon D50", 0, 0,
+ 	{ 7732,-2422,-789,-8238,15884,2498,-859,783,7330 } },
+     { "Nikon D5", 0, 0,
+@@ -10239,13 +10259,13 @@
+     meta_data = ofname = 0;
+     ofp = stdout;
+     if (setjmp (failure)) {
+-      if (fileno(ifp) > 2) fclose(ifp);
++      if (ono_fopen || fileno(ifp) > 2) fclose(ifp);  /* Ono-Sendai */
+       if (fileno(ofp) > 2) fclose(ofp);
+       status = 1;
+       goto cleanup;
+     }
+     ifname = argv[arg];
+-    if (!(ifp = fopen (ifname, "rb"))) {
++    if (!(ifp = ono_fopen ? (*ono_fopen)(ifname) : fopen (ifname, "rb"))) {  /* Ono-Sendai */
+       perror (ifname);
+       continue;
+     }
+@@ -10400,6 +10420,12 @@
+     }
+     iheight = (height + shrink) >> shrink;
+     iwidth  = (width  + shrink) >> shrink;
++    if (raw_image && ono_strips && (*ono_strips)()) {  /* Ono-Sendai */
++      free (raw_image);
++      raw_image = 0;
++      fclose (ifp);
++      goto cleanup;
++    }
+     if (raw_image) {
+       image = (ushort (*)[4]) calloc (iheight, iwidth*sizeof *image);
+       merror (image, "main()");
+@@ -10424,6 +10450,7 @@
+     if (user_black >= 0) black = user_black;
+     FORC4 cblack[c] += black;
+     if (user_sat > 0) maximum = user_sat;
++    if (ono_capture) (*ono_capture)();  /* Ono-Sendai */
+ #ifdef COLORCHECK
+     colorcheck();
+ #endif
+@@ -10479,7 +10506,7 @@
+       if (thumbnail_only)
+ 	strcat (ofname, ".thumb");
+       strcat (ofname, write_ext);
+-      ofp = fopen (ofname, "wb");
++      ofp = ono_write ? stdout : fopen (ofname, "wb");  /* Ono-Sendai */
+       if (!ofp) {
+ 	status = 1;
+ 	perror (ofname);
+@@ -10488,6 +10515,7 @@
+     }
+     if (verbose)
+       fprintf (stderr,_("Writing data to %s ...\n"), ofname);
++    if (ono_write) (*ono_write)(); else  /* Ono-Sendai */
+     (*write_fun)();
+     fclose(ifp);
+     if (ofp != stdout) fclose(ofp);

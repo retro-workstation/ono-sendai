@@ -1,0 +1,34 @@
+# Ono-Sendai: only the files of the source release are tracked
+# (the same set that tools/make_release.py packs). Everything else in this
+# folder - test pictures, build output, logs, emulator helper folders,
+# local deploy scripts - stays out of the repository.
+/*
+!/.gitignore
+!/COPYING
+!/README.md
+!/CMakeLists.txt
+!/Makefile
+!/build.command
+!/build_ppc.command
+!/setup_retro68.command
+!/fetch_dcraw.command
+!/make_release.command
+!/core/
+!/mac/
+!/raw/
+!/tools/
+!/tests/
+!/third_party/
+/third_party/*
+!/third_party/dcraw/
+/third_party/dcraw/*
+!/third_party/dcraw/dcraw.c
+!/third_party/dcraw/dcraw_onosendai.c
+!/third_party/dcraw/onosendai.patch
+
+.DS_Store
+.finf/
+__pycache__/
+*.pyc
+*.o
+*.orig
