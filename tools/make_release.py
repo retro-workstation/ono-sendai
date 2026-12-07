@@ -30,7 +30,8 @@ FILES = ["COPYING", "README.md", "CMakeLists.txt", "Makefile",
 DIRS = ["core", "mac", "raw", "tools", "tests"]
 SKIP = (".DS_Store", ".pyc", ".o", ".orig")
 
-m = re.search(r'kAppVersionString\s+"([0-9.]+)', open("mac/OnoSendai.h", encoding="latin-1").read())
+# the first definition counts; "1.0b1 (G2)" gives 1.0b1 (letters kept, so a beta is named as one)
+m = re.search(r'kAppVersionString\s+"([0-9][0-9A-Za-z.]*)', open("mac/OnoSendai.h", encoding="latin-1").read())
 if not m:
     sys.exit("make_release: version not found in mac/OnoSendai.h")
 ver = m.group(1)
